@@ -1,6 +1,6 @@
 # Komet
 
-Chat-App für Android, die ein Sprachmodell lokal auf dem Gerät ausführt – offline, ohne Konto, ohne Backend. Gebaut für ein Galaxy S24, läuft aber auf jedem Gerät mit Android 9+ und 8 GB RAM.
+Chat-App für Android, die ein Sprachmodell lokal auf dem Gerät ausführt – offline, ohne Konto, ohne Backend. Gebaut für ein Galaxy S24, läuft aber auf jedem Gerät mit Android 9+, arm64 und mindestens 8 GB RAM.
 
 ## Was drin ist
 
@@ -13,19 +13,15 @@ Chat-App für Android, die ein Sprachmodell lokal auf dem Gerät ausführt – o
 
 ## Bauen
 
-Java 17 und Android SDK 35 werden benötigt:
+Voraussetzungen: JDK 17, Android SDK 35, Gradle 8.11.1 (AGP 8.7.3). Ein Gradle-Wrapper liegt nicht im Repo.
 
 ```bash
-./gradlew :app:assembleDebug
-```
-
-Ohne Gradle-Wrapper geht auch ein lokales Gradle 8.11.1:
-
-```bash
+export JAVA_HOME=/pfad/zu/jdk17
+export ANDROID_HOME=/pfad/zu/android-sdk
 gradle :app:assembleDebug
 ```
 
-`local.properties` mit `sdk.dir=…` anlegen (nicht eingecheckt).
+`local.properties` mit `sdk.dir=…` anlegen (nicht eingecheckt). Die Debug-APK landet unter `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Modell-Dateien
 

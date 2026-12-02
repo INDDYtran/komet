@@ -13,15 +13,19 @@ Chat-App für Android, die ein Sprachmodell lokal auf dem Gerät ausführt – o
 
 ## Bauen
 
-Voraussetzungen: JDK 17, Android SDK 35, Gradle 8.11.1 (AGP 8.7.3). Ein Gradle-Wrapper liegt nicht im Repo.
+Voraussetzungen: JDK 17 und Android SDK 35 (Platform + Build-Tools). Gradle muss **nicht** installiert werden – der mitgelieferte Wrapper lädt Gradle 8.11.1 beim ersten Aufruf selbst herunter (ca. 130 MB, landet in `~/.gradle/wrapper/dists`).
 
 ```bash
 export JAVA_HOME=/pfad/zu/jdk17
 export ANDROID_HOME=/pfad/zu/android-sdk
-gradle :app:assembleDebug
+./gradlew :app:assembleDebug
 ```
 
-`local.properties` mit `sdk.dir=…` anlegen (nicht eingecheckt). Die Debug-APK landet unter `app/build/outputs/apk/debug/app-debug.apk`.
+Unter Windows: `gradlew.bat :app:assembleDebug`.
+
+`local.properties` mit `sdk.dir=…` anlegen (nicht eingecheckt) – oder `ANDROID_HOME` gesetzt lassen. Die Debug-APK landet unter `app/build/outputs/apk/debug/app-debug.apk`.
+
+Mitgeliefert: `gradlew`, `gradlew.bat` und `gradle/wrapper/` (Jar + `gradle-wrapper.properties` mit Distributions-URL und SHA-256-Summe). Wenn du die Gradle-Version anhebst, danach `./gradlew wrapper --gradle-version <version>` aufrufen, damit Skripte und Jar dazu passen.
 
 ## Modell-Dateien
 
@@ -33,4 +37,4 @@ Alles bleibt auf dem Gerät: keine Analytics, kein Crash-Reporting, kein Konto. 
 
 ## Lizenz
 
-Noch keine gesetzt – bitte vor einer Veröffentlichung klären.
+Code steht unter der MIT-Lizenz, siehe [`LICENSE`](LICENSE). Die Gemma-Modelle unterliegen den Nutzungsbedingungen von Google.

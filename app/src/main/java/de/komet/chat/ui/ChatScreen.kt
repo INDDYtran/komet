@@ -607,7 +607,7 @@ private fun Composer(
                 Icon(
                     imageVector = if (state.busy) Icons.Default.Close else Icons.Default.Send,
                     contentDescription = if (state.busy) "Stop" else "Senden",
-                    tint = if (state.busy) Color.Black else Color.Black,
+                    tint = if (state.busy) Komet.Text else Color.Black,
                     modifier = Modifier.size(19.dp),
                 )
             }

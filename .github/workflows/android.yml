@@ -22,8 +22,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Die Runner bringen ein Android-SDK mit; setup-android ist hier bei der
+      # cmdline-tools-Installation gescheitert. Also das vorhandene SDK nutzen,
+      # Lizenzen akzeptieren und fehlende Pakete von AGP nachziehen lassen.
       - name: Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          else
+            echo "sdkmanager nicht gefunden, AGP lädt fehlende Pakete selbst"
+          fi
 
       # Der Wrapper lädt Gradle 8.11.1 selbst; der Cache spart bei jedem Lauf ~2 Minuten.
       - name: Gradle-Cache
@@ -62,8 +73,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Die Runner bringen ein Android-SDK mit; setup-android ist hier bei der
+      # cmdline-tools-Installation gescheitert. Also das vorhandene SDK nutzen,
+      # Lizenzen akzeptieren und fehlende Pakete von AGP nachziehen lassen.
       - name: Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          else
+            echo "sdkmanager nicht gefunden, AGP lädt fehlende Pakete selbst"
+          fi
 
       - name: Gradle-Cache
         uses: actions/cache@v4

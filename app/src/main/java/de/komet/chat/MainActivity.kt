@@ -1,14 +1,15 @@
 package de.komet.chat
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,24 +36,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import de.komet.chat.data.ConversationEntity
+import de.komet.chat.ui.AppLock
 import de.komet.chat.ui.AppScreen
 import de.komet.chat.ui.ChatScreen
 import de.komet.chat.ui.ChatViewModel
@@ -64,24 +70,66 @@ import de.komet.chat.ui.MarketScreen
 import de.komet.chat.ui.SettingsScreen
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+/**
+ * FragmentActivity instead of ComponentActivity because the app lock uses
+ * [androidx.biometric.BiometricPrompt], which needs a Fragment host.
+ */
+class MainActivity : FragmentActivity() {
+
+    private val vm: ChatViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             KometTheme {
-                AppRoot()
+                AppRoot(vm)
+            }
+        }
+        handleShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    /** Texts and photos shared from other apps land in the composer. */
+    private fun handleShare(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val type = intent.type.orEmpty()
+                if (type.startsWith("image/")) {
+                    vm.acceptShared(null, sharedImage(intent))
+                } else {
+                    vm.acceptShared(intent.getStringExtra(Intent.EXTRA_TEXT), null)
+                }
+            }
+            Intent.ACTION_PROCESS_TEXT -> {
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+                vm.acceptShared(text, null)
             }
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun sharedImage(intent: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
 }
 
 @Composable
-private fun AppRoot(vm: ChatViewModel = viewModel()) {
+private fun AppRoot(vm: ChatViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    var unlocked by remember { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { }
@@ -102,6 +150,27 @@ private fun AppRoot(vm: ChatViewModel = viewModel()) {
         }
     }
 
+    // Deleting a chat is undoable: the snackbar holds the only copy until it is dismissed.
+    LaunchedEffect(state.undoAvailable) {
+        if (!state.undoAvailable) return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            message = "Chat gelöscht",
+            actionLabel = "Rückgängig",
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) vm.undoDelete() else vm.dismissUndo()
+    }
+
+    if (!state.settingsLoaded) {
+        Box(Modifier.fillMaxSize().background(Komet.Ink))
+        return
+    }
+
+    if (state.settings.appLock && !unlocked) {
+        AppLock(onUnlocked = { unlocked = true })
+        return
+    }
+
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -117,6 +186,10 @@ private fun AppRoot(vm: ChatViewModel = viewModel()) {
                     scope.launch { drawer.close() }
                 },
                 onDelete = vm::deleteChat,
+                onExport = {
+                    state.chat?.id?.let(vm::shareChat)
+                    scope.launch { drawer.close() }
+                },
                 onMarket = {
                     vm.setScreen(AppScreen.Market)
                     scope.launch { drawer.close() }
@@ -171,6 +244,7 @@ private fun DrawerContent(
     onNewChat: () -> Unit,
     onSelect: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onExport: () -> Unit,
     onMarket: () -> Unit,
     onSettings: () -> Unit,
     onDiagnostics: () -> Unit,
@@ -235,6 +309,7 @@ private fun DrawerContent(
             }
 
             Column(Modifier.padding(8.dp)) {
+                if (activeId != null) DrawerAction("Chat exportieren", onExport)
                 DrawerAction("Connection-Markt", onMarket)
                 DrawerAction("Einstellungen", onSettings, icon = true)
                 DrawerAction("Diagnose", onDiagnostics)

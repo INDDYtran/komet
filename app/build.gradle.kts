@@ -1,8 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+}
+
+// Optionales Release-Signing: liegt keine keystore.properties im Repo-Root, wird ohne
+// Signing-Config gebaut (Debug-APK für Sideload, CI ohne Secrets). Die Datei ist
+// gitignored und enthält nur Pfade und Passwörter, nie den Keystore selbst.
+val keystoreFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) }
 }
 
 android {
@@ -13,18 +23,51 @@ android {
         applicationId = "de.komet.chat"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
+    }
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 schrumpft die 33 MB DEX aus dem Debug-Build deutlich; die Keep-Regeln
+            // für LiteRT-LM (JNI) und Room stehen in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (keystoreFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    // Ein Gerät braucht nur seine eigene ABI. Die Universal-APK bleibt erhalten, damit
+    // Sideload und Emulator weiter mit einer einzigen Datei funktionieren.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
         }
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -40,6 +83,12 @@ android {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES")
         jniLibs.useLegacyPackaging = true
     }
+}
+
+// Schemata werden eingecheckt, damit Schemaänderungen als echte Migrationen sichtbar
+// sind statt still alle Chats zu löschen.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -64,7 +113,12 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // App-Sperre: BiometricPrompt mit Geräte-Credential-Fallback.
+    implementation("androidx.biometric:biometric:1.1.0")
+
     // On-device inference: LiteRT-LM (Gemma 4 E2B/E4B, vision + GPU backend).
     // 0.16.1 is the newest build compiled against Kotlin 2.2 / Java 21 bytecode.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+
+    testImplementation("junit:junit:4.13.2")
 }

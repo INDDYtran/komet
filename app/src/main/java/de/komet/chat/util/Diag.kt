@@ -89,6 +89,26 @@ object Diag {
         val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         appendLine("RAM frei: ${info.availMem / (1024 * 1024)} MB / insgesamt ${info.totalMem / (1024 * 1024)} MB")
         appendLine("Low-RAM-Gerät: ${am.isLowRamDevice}")
+        appendLine("Thermalstatus: ${thermalLabel(context)}")
+    }
+
+    /**
+     * How hard the SoC is being throttled. Long chats on "Stark" heat the phone up and
+     * Android silently halves the decode rate; showing this explains the slowdown.
+     */
+    fun thermalLabel(context: Context): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "unbekannt (Android < 10)"
+        val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        return when (power.currentThermalStatus) {
+            android.os.PowerManager.THERMAL_STATUS_NONE -> "normal"
+            android.os.PowerManager.THERMAL_STATUS_LIGHT -> "leicht"
+            android.os.PowerManager.THERMAL_STATUS_MODERATE -> "mäßig (drosselt)"
+            android.os.PowerManager.THERMAL_STATUS_SEVERE -> "stark (deutlich langsamer)"
+            android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "kritisch"
+            android.os.PowerManager.THERMAL_STATUS_EMERGENCY -> "Notfall"
+            android.os.PowerManager.THERMAL_STATUS_SHUTDOWN -> "Abschaltung"
+            else -> "unbekannt"
+        }
     }
 
     fun export(context: Context): File {

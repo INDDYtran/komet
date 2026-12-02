@@ -30,9 +30,9 @@ class LocalBackend(
         )
     }
 
-    override fun send(prompt: String, imageBytes: ByteArray?): Flow<Chunk> {
+    override fun send(prompt: String, images: List<ByteArray>): Flow<Chunk> {
         val target = conversation ?: throw BackendException("Chat ist nicht bereit.")
-        return engine.stream(target, prompt, imageBytes, imageDetail, thinkingTokens)
+        return engine.stream(target, prompt, images, imageDetail, thinkingTokens)
     }
 
     override fun cancel() = engine.cancel()

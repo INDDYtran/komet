@@ -4,9 +4,10 @@ package de.komet.chat.llm
  * Local models this app knows about. All of them are LiteRT-LM `.litertlm` bundles,
  * so they run through the same Kotlin API.
  *
- * Sizes and speeds come from the published LiteRT-LM model cards:
- * Gemma 4 E2B ~2.58 GB (GPU decode ~52 tok/s on an S26 Ultra), Gemma 4 E4B ~3.66 GB
- * (~22 tok/s), Gemma 3 1B int4 ~529 MB (~49 tok/s).
+ * Sizes and hashes are the published values from the Hugging Face repositories
+ * (`x-linked-etag` is the SHA-256 of the file). Every repository below is public: the
+ * gated Google bundles (e.g. `litert-community/Gemma3-1B-IT`) cannot be downloaded
+ * without an account, so [TURBO] is Qwen3 0.6B instead.
  */
 enum class LocalModel(
     val id: String,
@@ -38,10 +39,24 @@ enum class LocalModel(
         supportsVision = true,
         blurb = "Gemma 4 E4B · 3,7 GB · gründlicher, langsamer",
     ),
+    TURBO(
+        id = "TURBO",
+        label = "Turbo",
+        fileName = "Qwen3-0.6B.litertlm",
+        url = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm",
+        approxBytes = 613_722_264L,
+        sha256 = "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108",
+        supportsVision = false,
+        blurb = "Qwen3 0.6B · 614 MB · winzig und sehr schnell, keine Fotos",
+    ),
     ;
 
     companion object {
         fun fromId(id: String?): LocalModel? = entries.firstOrNull { it.id == id }
+
+        /** Fallback chain used when the wanted model is not installed. */
+        fun smallestInstalled(isInstalled: (LocalModel) -> Boolean): LocalModel? =
+            entries.sortedBy { it.approxBytes }.firstOrNull(isInstalled)
     }
 }
 

@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,9 @@ import java.util.UUID
  * Camera/gallery images become upright, downscaled PNG bytes before they reach the
  * model. LiteRT-LM expects an image the runtime can patchify; JPEG proved unreliable
  * with the Gemma 4 vision encoder, PNG is what Google AI Edge Gallery uses too.
+ *
+ * PDF pages take the same route: each page is rendered to a bitmap, so a 3-page
+ * document becomes three images the vision model can read without any OCR pipeline.
  */
 object ImagePreprocessor {
 
@@ -54,20 +59,56 @@ object ImagePreprocessor {
         val upright = applyOrientation(decoded, orientation)
         val scaled = scaleDown(upright, MAX_DIM)
         if (scaled !== upright) upright.recycle()
+        save(context, scaled)
+    }
 
-        val bytes = ByteArrayOutputStream().use { out ->
-            scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
-            out.toByteArray()
+    /** How many pages the document has, without rendering anything. */
+    suspend fun pageCount(context: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            openDescriptor(context, uri)?.use { descriptor ->
+                PdfRenderer(descriptor).use { it.pageCount }
+            } ?: 0
+        }.getOrDefault(0)
+    }
+
+    /** Renders up to [maxPages] PDF pages as separate images. */
+    suspend fun preparePdf(context: Context, uri: Uri, maxPages: Int = 3): List<Prepared> =
+        withContext(Dispatchers.IO) {
+            val result = mutableListOf<Prepared>()
+            val descriptor = openDescriptor(context, uri) ?: error("PDF konnte nicht geöffnet werden")
+            PdfRenderer(descriptor).use { renderer ->
+                val pages = minOf(maxPages, renderer.pageCount)
+                for (index in 0 until pages) {
+                    renderer.openPage(index).use { page ->
+                        val factor = minOf(MAX_DIM.toFloat() / page.width, MAX_DIM.toFloat() / page.height)
+                        val width = (page.width * factor).toInt().coerceAtLeast(1)
+                        val height = (page.height * factor).toInt().coerceAtLeast(1)
+                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(android.graphics.Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        result.add(save(context, bitmap))
+                    }
+                }
+            }
+            descriptor.close()
+            if (result.isEmpty()) error("PDF enthält keine Seiten")
+            result
         }
 
+    private fun openDescriptor(context: Context, uri: Uri): ParcelFileDescriptor? =
+        context.contentResolver.openFileDescriptor(uri, "r")
+
+    private fun save(context: Context, bitmap: Bitmap): Prepared {
+        val bytes = ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
         val dir = File(context.filesDir, "images").apply { mkdirs() }
         val file = File(dir, "${UUID.randomUUID()}.png")
         file.writeBytes(bytes)
-        val width = scaled.width
-        val height = scaled.height
-        scaled.recycle()
-
-        Prepared(bytes, file, width, height)
+        val prepared = Prepared(bytes, file, bitmap.width, bitmap.height)
+        bitmap.recycle()
+        return prepared
     }
 
     private fun readOrientation(context: Context, uri: Uri): Int = runCatching {

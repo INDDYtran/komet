@@ -21,6 +21,7 @@ data class AppSettings(
     val imageDetail: Int = 280,
     val useGpu: Boolean = true,
     val thinking: Boolean = true,
+    val appLock: Boolean = false,
 )
 
 const val DEFAULT_SYSTEM_PROMPT =
@@ -39,6 +40,7 @@ class SettingsStore(context: Context) {
         val imageDetail = intPreferencesKey("image_detail")
         val useGpu = booleanPreferencesKey("use_gpu")
         val thinking = booleanPreferencesKey("thinking")
+        val appLock = booleanPreferencesKey("app_lock")
     }
 
     val flow: Flow<AppSettings> = store.data.map { prefs ->
@@ -49,6 +51,7 @@ class SettingsStore(context: Context) {
             imageDetail = prefs[Keys.imageDetail] ?: 280,
             useGpu = prefs[Keys.useGpu] ?: true,
             thinking = prefs[Keys.thinking] ?: true,
+            appLock = prefs[Keys.appLock] ?: false,
         )
     }
 
@@ -58,4 +61,5 @@ class SettingsStore(context: Context) {
     suspend fun setImageDetail(value: Int) = store.edit { it[Keys.imageDetail] = value }
     suspend fun setUseGpu(value: Boolean) = store.edit { it[Keys.useGpu] = value }
     suspend fun setThinking(value: Boolean) = store.edit { it[Keys.thinking] = value }
+    suspend fun setAppLock(value: Boolean) = store.edit { it[Keys.appLock] = value }
 }

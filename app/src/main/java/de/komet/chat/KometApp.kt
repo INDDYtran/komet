@@ -27,7 +27,7 @@ class AppGraph(context: Context) {
     private val appContext = context.applicationContext
 
     val db: AppDatabase = Room.databaseBuilder(appContext, AppDatabase::class.java, "komet.db")
-        .fallbackToDestructiveMigration()
+        .addMigrations(*AppDatabase.ALL)
         .build()
 
     val settings = SettingsStore(appContext)

@@ -7,3 +7,16 @@ app/build/
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Release-Signatur: niemals einchecken.
+keystore.properties
+*.jks
+*.keystore
+keystore/
+
+# app/schemas/ wird bewusst NICHT ignoriert: die Room-Schemata gehören ins Repo,
+# damit Schemaänderungen als Migration sichtbar werden.
+
+# Build-Artefakte
+*.apk
+*.aab

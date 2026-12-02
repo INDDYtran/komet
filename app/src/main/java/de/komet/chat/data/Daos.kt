@@ -11,6 +11,9 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<ConversationEntity>>
 
+    @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
+    suspend fun all(): List<ConversationEntity>
+
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun get(id: String): ConversationEntity?
 
@@ -40,6 +43,16 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE conversationId = :conversationId")
     suspend fun clear(conversationId: String)
+
+    @Query("SELECT * FROM messages ORDER BY createdAt ASC")
+    suspend fun all(): List<MessageEntity>
+
+    @Query("SELECT imagePath FROM messages WHERE imagePath IS NOT NULL")
+    suspend fun allImagePaths(): List<String>
+
+    /** Marks answers that were still streaming when the process died. */
+    @Query("UPDATE messages SET kind = 'stale' WHERE kind = 'partial'")
+    suspend fun markPartialsStale(): Int
 }
 
 @Dao

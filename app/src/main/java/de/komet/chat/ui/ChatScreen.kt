@@ -1,15 +1,16 @@
 package de.komet.chat.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,15 +61,17 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import de.komet.chat.llm.ImagePreprocessor
+import de.komet.chat.llm.LocalEngine
 import de.komet.chat.llm.LocalModel
 import de.komet.chat.llm.ModeRef
+import de.komet.chat.util.Speaker
 import java.io.File
 
 @Composable
@@ -80,14 +84,37 @@ fun ChatScreen(
     var showModes by remember { mutableStateOf(false) }
     var showAttach by remember { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var listening by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+
+    val voice = remember {
+        VoiceInput(
+            context = context,
+            onResult = { text ->
+                listening = false
+                vm.updateInput(if (state.input.isBlank()) text else "${state.input} $text")
+            },
+            onError = { message ->
+                listening = false
+                vm.showNotice(message)
+            },
+        )
+    }
+    DisposableEffect(Unit) { onDispose { voice.destroy() } }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) voice.start() else vm.showNotice("Ohne Mikrofon-Zugriff gibt es keine Spracheingabe.")
+    }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if (ok) cameraUri?.let(vm::attach)
     }
     val galleryLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> uri?.let(vm::attach) }
+        ActivityResultContracts.PickMultipleVisualMedia(LocalEngine.MAX_IMAGES),
+    ) { uris -> if (uris.isNotEmpty()) vm.attachAll(uris) }
+    val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::attachPdf)
+    }
 
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.text?.length) {
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
@@ -113,7 +140,7 @@ fun ChatScreen(
             ModeChip(state = state, onClick = { showModes = true })
         }
 
-        if (state.status != null) {
+        if (state.status != null || state.liveTps != null) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -126,15 +153,20 @@ fun ChatScreen(
                     strokeWidth = 1.5.dp,
                     color = Komet.Accent,
                 )
-                Text(state.status, style = MaterialTheme.typography.bodyMedium, color = Komet.Muted)
+                Text(
+                    buildString {
+                        append(state.status ?: "Antwort entsteht …")
+                        state.liveTps?.let { append(" · ${"%.1f".format(it)} tok/s") }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Komet.Muted,
+                )
             }
         }
 
         Box(Modifier.weight(1f)) {
             if (state.messages.isEmpty()) {
-                EmptyState(
-                    onPick = { vm.updateInput(it) },
-                )
+                EmptyState(onPick = { vm.updateInput(it) })
             } else {
                 LazyColumn(
                     state = listState,
@@ -148,7 +180,13 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     items(state.messages, key = { it.id }) { message ->
-                        MessageRow(message, onRegenerate = vm::regenerate)
+                        MessageRow(
+                            message = message,
+                            isLast = message.id == state.messages.lastOrNull()?.id,
+                            busy = state.busy,
+                            onRegenerate = vm::regenerate,
+                            onContinue = vm::continueAnswer,
+                        )
                     }
                 }
             }
@@ -158,11 +196,24 @@ fun ChatScreen(
 
         Composer(
             state = state,
+            listening = listening,
             onInput = vm::updateInput,
             onSend = vm::send,
             onStop = vm::stop,
             onAttachClick = { showAttach = true },
-            onClearAttachment = vm::clearAttachment,
+            onRemoveAttachment = vm::removeAttachment,
+            onMic = {
+                if (listening) {
+                    voice.stop()
+                    listening = false
+                } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    voice.start()
+                } else {
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
         )
     }
 
@@ -176,7 +227,7 @@ fun ChatScreen(
     if (showAttach) {
         AlertDialog(
             onDismissRequest = { showAttach = false },
-            title = { Text("Foto anhängen") },
+            title = { Text("Anhängen") },
             text = {
                 Column {
                     SheetRow("Kamera") {
@@ -185,11 +236,15 @@ fun ChatScreen(
                         cameraUri = uri
                         cameraLauncher.launch(uri)
                     }
-                    SheetRow("Galerie") {
+                    SheetRow("Galerie (bis zu ${LocalEngine.MAX_IMAGES})") {
                         showAttach = false
                         galleryLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
+                    }
+                    SheetRow("PDF (erste ${LocalEngine.MAX_IMAGES} Seiten)") {
+                        showAttach = false
+                        pdfLauncher.launch(arrayOf("application/pdf"))
                     }
                 }
             },
@@ -340,9 +395,15 @@ private fun EmptyState(onPick: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun MessageRow(message: UiMessage, onRegenerate: () -> Unit) {
+private fun MessageRow(
+    message: UiMessage,
+    isLast: Boolean,
+    busy: Boolean,
+    onRegenerate: () -> Unit,
+    onContinue: () -> Unit,
+) {
     val isUser = message.role == "user"
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -355,15 +416,19 @@ private fun MessageRow(message: UiMessage, onRegenerate: () -> Unit) {
             Modifier.fillMaxWidth(if (isUser) 0.86f else 1f),
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
         ) {
-            message.imagePath?.let { path ->
-                AsyncImage(
-                    model = File(path),
-                    contentDescription = "Anhang",
-                    modifier = Modifier
-                        .heightIn(max = 260.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .padding(bottom = 8.dp),
-                )
+            if (message.imagePaths.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    message.imagePaths.forEach { path ->
+                        AsyncImage(
+                            model = File(path),
+                            contentDescription = "Anhang",
+                            modifier = Modifier
+                                .heightIn(max = 200.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .padding(bottom = 8.dp),
+                        )
+                    }
+                }
             }
             if (isUser) {
                 Box(
@@ -375,115 +440,101 @@ private fun MessageRow(message: UiMessage, onRegenerate: () -> Unit) {
                     Text(message.text, style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
-                Box {
-                    Column(
-                        Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true }),
-                    ) {
-                message.thinking?.let { thinking ->
-                    var open by remember(message.id) { mutableStateOf(false) }
-                    Text(
-                        text = if (open) "Gedanken ausblenden" else "Gedanken",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Komet.Muted,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { open = !open }
-                            .padding(vertical = 4.dp, horizontal = 6.dp),
-                    )
-                    if (open) {
+                Column(Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true })) {
+                    message.thinking?.let { thinking ->
+                        var open by remember(message.id) { mutableStateOf(false) }
                         Text(
-                            thinking,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = if (open) "Gedanken ausblenden" else "Gedanken",
+                            style = MaterialTheme.typography.labelSmall,
                             color = Komet.Muted,
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { open = !open }
+                                .padding(vertical = 4.dp, horizontal = 6.dp),
+                        )
+                        if (open) {
+                            Text(
+                                thinking,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Komet.Muted,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        }
+                    }
+                    SelectionContainer {
+                        Markdown(message.text, streaming = message.streaming)
+                    }
+                    if (message.error) {
+                        Text(
+                            "Fehler",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Komet.Danger,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
+                    if (message.incomplete) {
+                        Text(
+                            "abgebrochen – »Weiter« setzt an dieser Stelle fort",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Komet.Muted,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    if (isLast && !busy && !message.streaming) {
+                        Row(Modifier.padding(top = 2.dp)) {
+                            Text(
+                                "Weiter",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Komet.Muted,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onContinue)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
-                SelectionContainer {
-                    RichText(message.text + if (message.streaming) " ▌" else "")
-                }
-                if (message.error) {
-                    Text(
-                        "Fehler",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Komet.Danger,
-                        modifier = Modifier.padding(top = 4.dp),
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Kopieren") },
+                        onClick = {
+                            menu = false
+                            clipboard.setText(AnnotatedString(message.text))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Vorlesen") },
+                        onClick = {
+                            menu = false
+                            Speaker.speak(context, message.text)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Teilen") },
+                        onClick = {
+                            menu = false
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, message.text)
+                            }
+                            context.startActivity(Intent.createChooser(send, "Antwort teilen"))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Weiter schreiben") },
+                        onClick = {
+                            menu = false
+                            onContinue()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Neu generieren") },
+                        onClick = {
+                            menu = false
+                            onRegenerate()
+                        },
                     )
                 }
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Kopieren") },
-                            onClick = {
-                                menu = false
-                                clipboard.setText(AnnotatedString(message.text))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Teilen") },
-                            onClick = {
-                                menu = false
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, message.text)
-                                }
-                                context.startActivity(Intent.createChooser(send, "Antwort teilen"))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Neu generieren") },
-                            onClick = {
-                                menu = false
-                                onRegenerate()
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class Segment(val text: String, val code: Boolean)
-
-private fun splitFences(raw: String): List<Segment> {
-    if (!raw.contains("```")) return listOf(Segment(raw, false))
-    val out = mutableListOf<Segment>()
-    val parts = raw.split("```")
-    parts.forEachIndexed { index, part ->
-        if (part.isEmpty()) return@forEachIndexed
-        if (index % 2 == 1) {
-            val body = part.substringAfter('\n', part)
-            out.add(Segment(body.trimEnd(), true))
-        } else {
-            out.add(Segment(part, false))
-        }
-    }
-    return out
-}
-
-@Composable
-private fun RichText(text: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        splitFences(text).forEach { segment ->
-            if (segment.code) {
-                Text(
-                    text = segment.text,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Komet.Raised)
-                        .border(1.dp, Komet.Line, RoundedCornerShape(12.dp))
-                        .padding(12.dp),
-                )
-            } else {
-                Text(
-                    text = segment.text.trim(),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
             }
         }
     }
@@ -491,9 +542,16 @@ private fun RichText(text: String) {
 
 @Composable
 private fun ContextBanner(state: UiState, onReset: () -> Unit) {
-    val tokens = state.contextTokens ?: return
-    if (tokens < state.contextLimit * 3 / 4) return
-    val percent = (tokens * 100 / state.contextLimit).coerceIn(0, 100)
+    val tokens = state.contextTokens
+    val nearlyFull = tokens != null && tokens > state.contextLimit * 3 / 4
+    if (!nearlyFull && state.droppedTurns == 0) return
+    val detail = when {
+        state.droppedTurns > 0 && tokens != null ->
+            "${state.droppedTurns} ältere Nachrichten bleiben außen vor · $tokens / ${state.contextLimit} Tokens"
+        state.droppedTurns > 0 -> "${state.droppedTurns} ältere Nachrichten bleiben außen vor"
+        tokens != null -> "Kontext zu ${tokens * 100 / state.contextLimit} % voll"
+        else -> "Kontext fast voll"
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -502,7 +560,7 @@ private fun ContextBanner(state: UiState, onReset: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Kontext zu $percent % voll – ältere Teile können abgeschnitten werden",
+            detail,
             style = MaterialTheme.typography.labelSmall,
             color = Komet.Muted,
             modifier = Modifier.weight(1f),
@@ -522,11 +580,13 @@ private fun ContextBanner(state: UiState, onReset: () -> Unit) {
 @Composable
 private fun Composer(
     state: UiState,
+    listening: Boolean,
     onInput: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onAttachClick: () -> Unit,
-    onClearAttachment: () -> Unit,
+    onRemoveAttachment: (Int) -> Unit,
+    onMic: () -> Unit,
 ) {
     Column(
         Modifier
@@ -534,30 +594,38 @@ private fun Composer(
             .background(Komet.Ink)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        state.attachment?.let { attachment ->
+        if (state.attachments.isNotEmpty()) {
             Row(
-                Modifier
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Komet.Raised)
-                    .padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AsyncImage(
-                    model = attachment.file,
-                    contentDescription = "Vorschau",
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "${attachment.width}×${attachment.height}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Komet.Muted,
-                )
-                IconButton(onClick = onClearAttachment, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Entfernen", tint = Komet.Muted)
+                state.attachments.forEachIndexed { index, attachment ->
+                    Box {
+                        AsyncImage(
+                            model = attachment.file,
+                            contentDescription = "Vorschau",
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(2.dp)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Komet.Ink)
+                                .clickable { onRemoveAttachment(index) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Entfernen",
+                                tint = Komet.Text,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -572,7 +640,7 @@ private fun Composer(
             verticalAlignment = Alignment.Bottom,
         ) {
             IconButton(onClick = onAttachClick) {
-                Icon(Icons.Default.Add, contentDescription = "Foto anhängen", tint = Komet.Muted)
+                Icon(Icons.Default.Add, contentDescription = "Anhängen", tint = Komet.Muted)
             }
             Box(
                 Modifier
@@ -581,7 +649,7 @@ private fun Composer(
             ) {
                 if (state.input.isEmpty()) {
                     Text(
-                        "Frag Komet …",
+                        if (listening) "Ich höre zu …" else "Frag Komet …",
                         style = MaterialTheme.typography.bodyLarge,
                         color = Komet.Muted,
                     )
@@ -593,6 +661,13 @@ private fun Composer(
                     cursorBrush = SolidColor(Komet.Accent),
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            IconButton(onClick = onMic) {
+                Text(
+                    "🎙",
+                    fontSize = 17.sp,
+                    modifier = Modifier.padding(bottom = 2.dp),
                 )
             }
             Box(
@@ -613,7 +688,7 @@ private fun Composer(
             }
         }
         Text(
-            "Lokal auf dem Gerät · Gemma 4 · keine Cloud",
+            "Lokal auf dem Gerät · Gemma & Qwen · keine Cloud",
             style = MaterialTheme.typography.labelSmall,
             color = Komet.Muted,
             textAlign = TextAlign.Center,

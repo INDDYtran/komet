@@ -2,11 +2,17 @@ package de.komet.chat.llm
 
 import kotlinx.coroutines.flow.Flow
 
-/** One already-stored turn, replayed into a fresh conversation after a model switch. */
+/**
+ * One already-stored turn, replayed into a fresh conversation after a model switch.
+ *
+ * [imagePaths] holds every attachment of that turn (1–3 images, see
+ * [de.komet.chat.util.ImageStore]). The engine reads the files again when it re-seeds,
+ * so a photo keeps working after a mode switch or an app restart.
+ */
 data class Turn(
     val role: String,
     val text: String,
-    val hadImage: Boolean,
+    val imagePaths: List<String> = emptyList(),
 )
 
 sealed interface Chunk {
@@ -22,7 +28,7 @@ sealed interface Chunk {
 interface ChatBackend {
     val supportsVision: Boolean
     suspend fun prepare(history: List<Turn>, status: (String) -> Unit)
-    fun send(prompt: String, imageBytes: ByteArray?): Flow<Chunk>
+    fun send(prompt: String, images: List<ByteArray>): Flow<Chunk>
     fun cancel()
     fun close()
 }

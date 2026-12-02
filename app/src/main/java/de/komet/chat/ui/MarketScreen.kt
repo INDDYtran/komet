@@ -77,6 +77,17 @@ fun MarketScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
         ) {
             item { SectionLabel("Lokal · läuft auf dem Gerät") }
+            item {
+                Text(
+                    "Frei: ${humanBytes(state.freeBytes)} · Modelle brauchen ${humanBytes(
+                        LocalModel.entries.minOf { it.approxBytes }
+                    )} bis ${humanBytes(LocalModel.entries.maxOf { it.approxBytes })}. " +
+                        "Am besten über WLAN laden.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Komet.Muted,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+            }
             items(LocalModel.entries, key = { it.id }) { model ->
                 LocalModelCard(model = model, state = state, vm = vm)
             }
@@ -250,8 +261,13 @@ private fun LocalModelCard(model: LocalModel, state: UiState, vm: ChatViewModel)
                         Text("Stopp", color = Komet.Muted)
                     }
                 }
-                installed -> TextButton(onClick = { vm.deleteModel(model) }) {
-                    Text("Löschen", color = Komet.Muted)
+                installed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { vm.verifyModel(model) }) {
+                        Text("Prüfen", color = Komet.Accent)
+                    }
+                    TextButton(onClick = { vm.deleteModel(model) }) {
+                        Text("Löschen", color = Komet.Muted)
+                    }
                 }
                 else -> TextButton(onClick = { vm.download(model) }) {
                     Text("Laden", color = Komet.Accent)
@@ -287,6 +303,14 @@ private fun LocalModelCard(model: LocalModel, state: UiState, vm: ChatViewModel)
                 style = MaterialTheme.typography.labelSmall,
                 color = Komet.Muted,
                 modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        state.integrity[model.id]?.let { status ->
+            Text(
+                if (status == "geprüft") "Prüfsumme stimmt" else "Prüfsumme: $status",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (status == "geprüft") Komet.Accent else Komet.Muted,
+                modifier = Modifier.padding(top = 6.dp),
             )
         }
     }

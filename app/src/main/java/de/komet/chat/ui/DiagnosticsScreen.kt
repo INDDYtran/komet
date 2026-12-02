@@ -27,9 +27,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import de.komet.chat.llm.LocalModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.komet.chat.llm.LocalModel
 import de.komet.chat.util.Diag
+import de.komet.chat.util.ImageStore
 import java.io.File
 
 @Composable
@@ -74,6 +75,14 @@ fun DiagnosticsScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
                     fontSize = 11.sp,
                     color = Komet.Muted,
                 )
+                Text(
+                    "Anhänge: ${ImageStore.totalBytes(context) / (1024 * 1024)} MB · " +
+                        "Modelle frei: ${state.freeBytes / (1024 * 1024)} MB",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = Komet.Muted,
+                )
             }
 
             item {
@@ -81,21 +90,44 @@ fun DiagnosticsScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
                 LocalModel.entries.forEach { model ->
                     val file = modelsDir[model.fileName]
                     val size = if (file != null) "${file.length() / (1024 * 1024)} MB" else "nicht vorhanden"
-                    Text(
-                        "${model.label} · ${model.fileName} · $size",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (file != null) Komet.Text else Komet.Muted,
-                        modifier = Modifier.padding(vertical = 2.dp),
-                    )
+                    val status = state.integrity[model.id]
+                    Column(Modifier.padding(vertical = 3.dp)) {
+                        Text(
+                            "${model.label} · ${model.fileName} · $size",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (file != null) Komet.Text else Komet.Muted,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (file != null) {
+                                TextButton(onClick = { vm.verifyModel(model) }) {
+                                    Text("Prüfen", style = MaterialTheme.typography.labelSmall, color = Komet.Accent)
+                                }
+                            }
+                            status?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (it == "geprüft") Komet.Accent else Komet.Muted,
+                                )
+                            }
+                        }
+                    }
                 }
                 if (state.contextTokens != null) {
                     Text(
-                        "Kontext: ${state.contextTokens} / ${state.contextLimit} Tokens",
+                        "Kontext: ${state.contextTokens} / ${state.contextLimit} Tokens" +
+                            if (state.droppedTurns > 0) " · ${state.droppedTurns} Nachrichten ausgelassen" else "",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Komet.Muted,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
+                Text(
+                    "Thermalstatus: ${state.thermal ?: Diag.thermalLabel(context)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Komet.Muted,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
 
             item {
@@ -168,7 +200,7 @@ fun DiagnosticsScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
-                    color = if (entry.text.contains("] ") && entry.text.contains("!")) Komet.Danger else Komet.Muted,
+                    color = if (entry.text.contains("!]")) Komet.Danger else Komet.Muted,
                     modifier = Modifier.padding(vertical = 1.dp),
                 )
             }

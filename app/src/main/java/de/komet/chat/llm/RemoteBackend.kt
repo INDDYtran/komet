@@ -42,12 +42,12 @@ class RemoteBackend(
         status("Verbinde mit ${connection.label} …")
     }
 
-    override fun send(prompt: String, imageBytes: ByteArray?): Flow<Chunk> = flow {
+    override fun send(prompt: String, images: List<ByteArray>): Flow<Chunk> = flow {
         val payload = JSONObject().apply {
             put("model", connection.modelId)
             put("stream", true)
             put("temperature", temperature.toDouble())
-            put("messages", buildMessages(prompt, imageBytes))
+            put("messages", buildMessages(prompt, images))
         }
         val request = Request.Builder()
             .url(endpoint(connection.baseUrl))
@@ -91,7 +91,7 @@ class RemoteBackend(
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun buildMessages(prompt: String, imageBytes: ByteArray?): JSONArray {
+    private fun buildMessages(prompt: String, images: List<ByteArray>): JSONArray {
         val array = JSONArray()
         if (systemPrompt.isNotBlank()) {
             array.put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -100,17 +100,17 @@ class RemoteBackend(
             array.put(JSONObject().put("role", turn.role).put("content", turn.text))
         }
         val userMessage = JSONObject().put("role", "user")
-        if (imageBytes != null) {
-            val dataUrl = "data:image/png;base64," + Base64.encodeToString(imageBytes, Base64.NO_WRAP)
-            userMessage.put(
-                "content",
-                JSONArray()
-                    .put(JSONObject().put("type", "text").put("text", prompt))
-                    .put(
-                        JSONObject().put("type", "image_url")
-                            .put("image_url", JSONObject().put("url", dataUrl)),
-                    ),
-            )
+        if (images.isNotEmpty()) {
+            val parts = JSONArray()
+                .put(JSONObject().put("type", "text").put("text", prompt))
+            images.forEach { imageBytes ->
+                val dataUrl = "data:image/png;base64," + Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+                parts.put(
+                    JSONObject().put("type", "image_url")
+                        .put("image_url", JSONObject().put("url", dataUrl)),
+                )
+            }
+            userMessage.put("content", parts)
         } else {
             userMessage.put("content", prompt)
         }

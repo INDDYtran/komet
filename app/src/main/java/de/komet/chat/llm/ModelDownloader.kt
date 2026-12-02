@@ -7,6 +7,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -45,11 +46,46 @@ class ModelDownloader(context: Context) {
 
     fun hasRoomFor(model: LocalModel): Boolean = freeBytes() > model.approxBytes + 250L * 1024 * 1024
 
+    fun installedBytes(model: LocalModel): Long = fileFor(model).let { if (it.exists()) it.length() else 0L }
+
     fun delete(model: LocalModel) {
         fileFor(model).delete()
         partFile(model).delete()
         Diag.log("Modell", "${model.label} gelöscht")
     }
+
+    /**
+     * Re-hashes an installed bundle. [isInstalled] only compares the file size, which is
+     * cheap but blind against a corrupted or half-overwritten file — this is the slow,
+     * honest check behind the "Prüfen" button in the market.
+     */
+    suspend fun verify(model: LocalModel, onProgress: (Float) -> Unit = {}): Boolean =
+        withContext(Dispatchers.IO) {
+            val file = fileFor(model)
+            if (!file.isFile) return@withContext false
+            val total = file.length().coerceAtLeast(1L)
+            val md = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(512 * 1024)
+                var done = 0L
+                while (true) {
+                    ensureActive()
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    md.update(buffer, 0, read)
+                    done += read
+                    onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                }
+            }
+            val digest = md.digest().joinToString("") { "%02x".format(it) }
+            val ok = digest.equals(model.sha256, ignoreCase = true)
+            if (ok) {
+                Diag.log("Modell", "${model.label}: Prüfsumme stimmt")
+            } else {
+                Diag.error("Modell", "${model.label}: Prüfsumme falsch ($digest)")
+            }
+            ok
+        }
 
     private fun partFile(model: LocalModel) = File(dir, model.fileName + ".part")
 

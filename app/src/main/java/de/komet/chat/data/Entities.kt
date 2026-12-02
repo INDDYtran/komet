@@ -4,6 +4,21 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/** How a stored message is meant to be read. */
+object MessageKind {
+    /** A normal user or model message. */
+    const val NORMAL = "normal"
+
+    /** The hidden instruction that continues a truncated answer. */
+    const val CONTINUE = "continue"
+
+    /** Written while streaming; a leftover of this kind means the app died mid-answer. */
+    const val PARTIAL = "partial"
+
+    /** A [PARTIAL] that survived a restart: shown as "abgebrochen". */
+    const val STALE = "stale"
+}
+
 @Entity(tableName = "conversations")
 data class ConversationEntity(
     @PrimaryKey val id: String,
@@ -18,13 +33,15 @@ data class ConversationEntity(
 data class MessageEntity(
     @PrimaryKey val id: String,
     val conversationId: String,
-    /** "user" or "model". */
+    /** "user", "model" or "system". */
     val role: String,
     val text: String,
+    /** Newline-separated absolute paths of 1–3 attachments, see ImageStore. */
     val imagePath: String? = null,
     val thinking: String? = null,
     val createdAt: Long,
     val error: Boolean = false,
+    val kind: String = MessageKind.NORMAL,
 )
 
 @Entity(tableName = "connections")

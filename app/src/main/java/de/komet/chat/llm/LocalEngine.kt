@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Owns the single on-device engine. Only one model fits in memory at a time, so a
@@ -62,7 +63,7 @@ class LocalEngine(private val context: Context) {
                         null
                     },
                     maxNumTokens = CONTEXT_TOKENS,
-                    maxNumImages = if (model.supportsVision) 1 else null,
+                    maxNumImages = if (model.supportsVision) MAX_IMAGES else null,
                     cacheDir = context.cacheDir.absolutePath,
                 )
                 val created = try {
@@ -71,13 +72,16 @@ class LocalEngine(private val context: Context) {
                     Diag.error("Engine", "Laden von ${model.label} fehlgeschlagen", t)
                     throw BackendException(
                         "Modell konnte nicht geladen werden (${t.message ?: "unbekannter Fehler"}). " +
-                            "Bei 8 GB RAM hilft es, auf Fast zu wechseln.",
+                            "Bei 8 GB RAM hilft es, auf Fast oder Turbo zu wechseln.",
                     )
                 }
                 engine = created
                 loadedKey = keyOf(model, useGpu)
                 generation++
-                Diag.log("Engine", "${model.label} geladen (${if (useGpu) "GPU" else "CPU"}, vision=${model.supportsVision})")
+                Diag.log(
+                    "Engine",
+                    "${model.label} geladen (${if (useGpu) "GPU" else "CPU"}, vision=${model.supportsVision})",
+                )
             }
             return generation
         }
@@ -85,7 +89,8 @@ class LocalEngine(private val context: Context) {
 
     /**
      * Reuses the open conversation when the key matches, otherwise seeds a new one from
-     * the stored history so switching modes keeps the thread going.
+     * the stored history so switching modes keeps the thread going. Images are read from
+     * disk again, so a photo in the history stays usable after a restart.
      */
     suspend fun conversation(
         key: String,
@@ -100,18 +105,9 @@ class LocalEngine(private val context: Context) {
         }
         closeConversationLocked()
 
-        // Keep the replay bounded: 24 turns is plenty for 4096 context tokens and
-        // avoids a minutes-long re-prefill after a model switch.
         val seeded = buildList {
             if (systemPrompt.isNotBlank()) add(Message.system(systemPrompt))
-            history.takeLast(24).forEach { turn ->
-                val text = if (turn.hadImage) "${turn.text}\n[Bild im Verlauf]" else turn.text
-                when (turn.role) {
-                    "model" -> add(Message.model(Contents.of(text)))
-                    "system" -> add(Message.system(text))
-                    else -> add(Message.user(text))
-                }
-            }
+            history.takeLast(MAX_SEEDED_TURNS).forEach { turn -> add(turn.toMessage()) }
         }
         val created = try {
             current.createConversation(
@@ -133,18 +129,49 @@ class LocalEngine(private val context: Context) {
         created
     }
 
+    private fun Turn.toMessage(): Message {
+        val images = imagePaths.mapNotNull(::readImage).take(MAX_IMAGES)
+        if (images.isEmpty()) {
+            return when (role) {
+                "model" -> Message.model(Contents.of(text))
+                "system" -> Message.system(text)
+                else -> Message.user(text)
+            }
+        }
+        val parts = buildList {
+            images.forEach { add(Content.ImageBytes(it)) }
+            add(Content.Text(text))
+        }
+        val contents = Contents.of(*parts.toTypedArray())
+        return when (role) {
+            "model" -> Message.model(contents)
+            else -> Message.user(contents)
+        }
+    }
+
+    /** Reads an attachment back from disk; a missing file just drops the image. */
+    private fun readImage(path: String): ByteArray? = runCatching {
+        val file = File(path)
+        if (!file.isFile || file.length() > MAX_IMAGE_BYTES) return null
+        file.readBytes()
+    }.getOrNull()
+
     @OptIn(ExperimentalApi::class)
     fun stream(
         target: Conversation,
         prompt: String,
-        imageBytes: ByteArray?,
+        images: List<ByteArray>,
         imageDetail: Int,
         thinkingTokens: Int?,
     ): Flow<Chunk> = flow {
         ExperimentalFlags.visualTokenBudget = imageDetail
 
-        val contents = if (imageBytes != null) {
-            Contents.of(Content.ImageBytes(imageBytes), Content.Text(prompt))
+        val contents = if (images.isNotEmpty()) {
+            val parts = buildList {
+                images.take(MAX_IMAGES).forEach { add(Content.ImageBytes(it)) }
+                add(Content.Text(prompt))
+            }
+            Contents.of(*parts.toTypedArray())
         } else {
             Contents.of(prompt)
         }
@@ -233,7 +260,8 @@ class LocalEngine(private val context: Context) {
                         )
                         Diag.log(
                             "Selbsttest",
-                            "${model.label}: ${result.chunks} chunks, TTFT ${result.ttftMs} ms, ${String.format("%.1f", result.tokPerSec)} tok/s",
+                            "${model.label}: ${result.chunks} chunks, TTFT ${result.ttftMs} ms, " +
+                                "${String.format("%.1f", result.tokPerSec)} tok/s",
                         )
                         result
                     } catch (t: Throwable) {
@@ -250,6 +278,12 @@ class LocalEngine(private val context: Context) {
     companion object {
         const val CONTEXT_TOKENS = 4096
         const val MAX_OUTPUT_TOKENS = 1024
+
+        /** Vision budget of the runtime; more pages than this do not fit one prompt. */
+        const val MAX_IMAGES = 3
+
+        private const val MAX_SEEDED_TURNS = 40
+        private const val MAX_IMAGE_BYTES = 12L * 1024 * 1024
     }
 }
 

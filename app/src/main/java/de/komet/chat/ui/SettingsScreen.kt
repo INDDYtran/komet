@@ -1,5 +1,7 @@
 package de.komet.chat.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,13 +28,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import de.komet.chat.BuildConfig
 import de.komet.chat.llm.LocalModel
+import de.komet.chat.llm.humanBytes
+import de.komet.chat.util.ImageStore
 
 @Composable
 fun SettingsScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
     val settings = state.settings
+    val context = LocalContext.current
     var prompt by remember(settings.systemPrompt) { mutableStateOf(settings.systemPrompt) }
+    val imageBytes = remember(state.installed, state.messages.size) { ImageStore.totalBytes(context) }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::importJson)
+    }
 
     Column(
         Modifier
@@ -97,38 +110,44 @@ fun SettingsScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
             )
 
             SectionLabel("Backend")
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("GPU nutzen", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Ohne GPU läuft alles auf der CPU – deutlich langsamer.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Komet.Muted,
-                    )
-                }
-                Switch(checked = settings.useGpu, onCheckedChange = { vm.setUseGpu(it) })
+            SettingSwitch(
+                title = "GPU nutzen",
+                detail = "Ohne GPU läuft alles auf der CPU – deutlich langsamer.",
+                checked = settings.useGpu,
+                onChange = { vm.setUseGpu(it) },
+            )
+            SettingSwitch(
+                title = "Gedanken anzeigen",
+                detail = "Modell darf intern nachdenken (Budget 512 Tokens).",
+                checked = settings.thinking,
+                onChange = { vm.setThinking(it) },
+            )
+
+            SectionLabel("Sperre")
+            SettingSwitch(
+                title = "App-Sperre",
+                detail = "Fingerabdruck oder Gerätesperre beim Start. Chats liegen unverschlüsselt " +
+                    "im App-Speicher – das hier ist der Schutz davor, dass jemand mit deinem " +
+                    "entsperrten Handy mitliest.",
+                checked = settings.appLock,
+                onChange = { vm.setAppLock(it) },
+            )
+
+            SectionLabel("Daten")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = vm::exportAll) { Text("Alle Chats exportieren", color = Komet.Accent) }
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Gedanken anzeigen", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Modell darf intern nachdenken (Budget 512 Tokens).",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Komet.Muted,
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) }) {
+                    Text("Export importieren", color = Komet.Accent)
                 }
-                Switch(checked = settings.thinking, onCheckedChange = { vm.setThinking(it) })
             }
+            Text(
+                "Anhänge: ${humanBytes(imageBytes)} · frei: ${humanBytes(state.freeBytes)}. " +
+                    "Der Export ist JSON bzw. Markdown, Bilder werden nicht mitgeschrieben.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Komet.Muted,
+            )
 
             SectionLabel("System-Prompt")
             OutlinedTextField(
@@ -142,12 +161,33 @@ fun SettingsScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
             )
 
             Text(
-                "Komet 0.1 · LiteRT-LM 0.20 · Gemma 4 (Apache 2.0). " +
+                "Komet ${BuildConfig.VERSION_NAME} · LiteRT-LM 0.16.1 · Gemma 4 und Qwen3 lokal. " +
                     "Modelle liegen unter /data/data/de.komet.chat/files/models.",
                 style = MaterialTheme.typography.labelSmall,
                 color = Komet.Muted,
                 modifier = Modifier.padding(vertical = 24.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun SettingSwitch(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = Komet.Muted)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext stays allowed so local inference servers on the LAN (Ollama, LM Studio)
+  keep working. The app warns in the UI when an http:// endpoint points at a
+  non-private host.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

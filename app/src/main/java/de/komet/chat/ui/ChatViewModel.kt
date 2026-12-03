@@ -624,7 +624,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 systemPrompt = settings.systemPrompt,
                 temperature = settings.temperature,
                 imageDetail = settings.imageDetail,
-                thinkingTokens = if (settings.thinking) 512 else null,
+                thinkingTokens = if (settings.thinking && mode.model.supportsThinking) 512 else null,
             )
 
             is ModeRef.Remote -> {

@@ -67,7 +67,7 @@ fun SettingsScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             SectionLabel("Standard-Modus")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LocalModel.entries.forEach { model ->
+                LocalModel.selectable { state.installed[it.id] == true }.forEach { model ->
                     Chip(
                         text = model.label,
                         selected = settings.defaultMode == "local:${model.id}",

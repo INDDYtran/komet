@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.komet.chat.llm.DownloadState
 import de.komet.chat.llm.LocalModel
+import de.komet.chat.llm.ModelTier
+import de.komet.chat.llm.gatedModels
 import de.komet.chat.llm.humanBytes
 
 private data class Preset(val label: String, val baseUrl: String, val model: String, val needsKey: Boolean)
@@ -76,20 +78,46 @@ fun MarketScreen(state: UiState, vm: ChatViewModel, onBack: () -> Unit) {
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
         ) {
-            item { SectionLabel("Lokal · läuft auf dem Gerät") }
+            item { SectionLabel("Fürs S24 gedacht") }
             item {
                 Text(
                     "Frei: ${humanBytes(state.freeBytes)} · Modelle brauchen ${humanBytes(
                         LocalModel.entries.minOf { it.approxBytes }
                     )} bis ${humanBytes(LocalModel.entries.maxOf { it.approxBytes })}. " +
-                        "Am besten über WLAN laden.",
+                        "Am besten über WLAN laden. Platz zurückholen: bei der Karte auf Löschen.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Komet.Muted,
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
-            items(LocalModel.entries, key = { it.id }) { model ->
+            items(LocalModel.core, key = { it.id }) { model ->
                 LocalModelCard(model = model, state = state, vm = vm)
+            }
+
+            item { SectionLabel("Läuft auch") }
+            item {
+                Text(
+                    "Gleiches Format, gleiche Runtime – nur anders abgestimmt. Nach dem Laden " +
+                        "steht jedes dieser Modelle im Modus-Chip. Faustregel für 8 GB RAM: unter " +
+                        "2 GB bleibt flüssig, darüber wird es zäh, über 3 GB ungemütlich.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Komet.Muted,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+            }
+            items(LocalModel.extras, key = { it.id }) { model ->
+                LocalModelCard(model = model, state = state, vm = vm)
+            }
+
+            item {
+                Text(
+                    "Nicht im Katalog: ${gatedModels.joinToString(", ")}. Die Repos sind auf " +
+                        "Hugging Face gesperrt (HTTP 401), ein Download ohne Konto scheitert – " +
+                        "deshalb bietet die App sie gar nicht erst an.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Komet.Muted,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+                )
             }
 
             item { SectionLabel("API-Verbindungen") }

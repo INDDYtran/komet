@@ -308,7 +308,7 @@ private fun ModeDialog(state: UiState, onDismiss: () -> Unit, onSelect: (String)
         title = { Text("Modus") },
         text = {
             Column {
-                LocalModel.entries.forEach { model ->
+                LocalModel.selectable { state.installed[it.id] == true }.forEach { model ->
                     val installed = state.installed[model.id] == true
                     ModeRow(
                         title = model.label,

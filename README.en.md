@@ -11,6 +11,7 @@ An Android chat app that runs the language model on the device itself — offlin
 ## Features
 
 - **Three local models**: Turbo (Qwen3 0.6B, 614 MB), Fast (Gemma 4 E2B, 2.6 GB), Strong (Gemma 4 E4B, 3.7 GB). Fast and Strong accept images, Turbo does not.
+- **Catalog in the market**: six more LiteRT-LM bundles (Qwen3.5 0.8B and 0.8B-VL, Qwen2.5 1.5B, LFM 2.5, LFM3 VL, DeepSeek R1 1.5B) with size and SHA-256, installable and then selectable in the mode chip. Gated repos (Gemma 3 270M, Llama 3.2 1B/3B) are only mentioned — they answer with HTTP 401.
 - **Image input** from the camera, the gallery (up to three images) and PDF pages, which are rendered to images and handed to the vision model — no OCR detour.
 - **Voice**: on-device speech recognition (offline preferred) and system text-to-speech.
 - **Chat**: Markdown with code blocks and a copy button, streaming, stop, "continue" for truncated answers, regenerate, collapsible reasoning, live tok/s.

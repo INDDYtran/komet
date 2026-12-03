@@ -13,6 +13,7 @@ Chat-App für Android, die ein Sprachmodell lokal auf dem Gerät ausführt – o
 ## Was drin ist
 
 - **Drei lokale Modelle**: Turbo (Qwen3 0.6B, 614 MB), Fast (Gemma 4 E2B, 2,6 GB), Stark (Gemma 4 E4B, 3,7 GB). Fast und Stark verstehen Fotos, Turbo nicht.
+- **Katalog im Markt**: sechs weitere LiteRT-LM-Bundles (Qwen3.5 0.8B und 0.8B-VL, Qwen2.5 1.5B, LFM 2.5, LFM3 VL, DeepSeek R1 1.5B) mit Größe und SHA-256, ladbar und danach im Modus-Chip. Gesperrte Repos (Gemma 3 270M, Llama 3.2 1B/3B) stehen nur als Hinweis da – die antworten mit HTTP 401.
 - **Bild-Input**: Kamera, Galerie (bis zu drei Bilder) und PDF-Seiten, die als Bilder an das Vision-Modell gehen – ohne OCR-Umweg.
 - **Sprache**: rein über die On-Device-Erkennung (`EXTRA_PREFER_OFFLINE`), raus über die System-TTS.
 - **Chat**: Markdown mit Codeblöcken und Kopierknopf, Streaming, Stop, »Weiter« für abgeschnittene Antworten, Neu generieren, Gedanken ein-/ausklappbar, Live-tok/s.

@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 plugins {
@@ -23,8 +24,8 @@ android {
         applicationId = "de.komet.chat"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.3.1"
+        versionCode = 6
+        versionName = "0.3.2"
     }
 
     signingConfigs {
@@ -75,13 +76,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES")
         jniLibs.useLegacyPackaging = true
+    }
+}
+
+// Kotlin 2.3 hat kotlinOptions entfernt, das Ziel steht jetzt im compilerOptions-DSL.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -117,8 +122,10 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
 
     // On-device inference: LiteRT-LM (Gemma 4 E2B/E4B, vision + GPU backend).
-    // 0.16.1 is the newest build compiled against Kotlin 2.2 / Java 21 bytecode.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+    // 0.19.1 statt 0.16.1: das Qwen3-0.6B-Bundle (Turbo) verlangt mindestens 0.18.0,
+    // auf aelteren Runtimes bricht der native Lader beim Oeffnen der Datei ab.
+    // 0.20.0 geht nicht: die AAR ist Java-25-Bytecode, den D8 in AGP 8.7.3 nicht dexen kann.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
 
     testImplementation("junit:junit:4.13.2")
 }

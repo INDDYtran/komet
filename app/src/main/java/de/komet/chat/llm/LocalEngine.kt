@@ -34,6 +34,9 @@ class LocalEngine(private val context: Context) {
     private var engine: Engine? = null
     private var loadedKey: String? = null
 
+    /** Ob das geladene Bundle Fotos annimmt; Bildteile an ein Textmodell zu geben killt den Lader. */
+    private var loadedVision: Boolean = false
+
     private var conversation: Conversation? = null
     private var conversationKey: String? = null
 
@@ -77,6 +80,7 @@ class LocalEngine(private val context: Context) {
                 }
                 engine = created
                 loadedKey = keyOf(model, useGpu)
+                loadedVision = model.supportsVision
                 generation++
                 Diag.log(
                     "Engine",
@@ -130,7 +134,7 @@ class LocalEngine(private val context: Context) {
     }
 
     private fun Turn.toMessage(): Message {
-        val images = imagePaths.mapNotNull(::readImage).take(MAX_IMAGES)
+        val images = if (loadedVision) imagePaths.mapNotNull(::readImage).take(MAX_IMAGES) else emptyList()
         if (images.isEmpty()) {
             return when (role) {
                 "model" -> Message.model(Contents.of(text))
@@ -166,9 +170,10 @@ class LocalEngine(private val context: Context) {
     ): Flow<Chunk> = flow {
         ExperimentalFlags.visualTokenBudget = imageDetail
 
-        val contents = if (images.isNotEmpty()) {
+        val used = if (loadedVision) images.take(MAX_IMAGES) else emptyList()
+        val contents = if (used.isNotEmpty()) {
             val parts = buildList {
-                images.take(MAX_IMAGES).forEach { add(Content.ImageBytes(it)) }
+                used.forEach { add(Content.ImageBytes(it)) }
                 add(Content.Text(prompt))
             }
             Contents.of(*parts.toTypedArray())
@@ -214,6 +219,7 @@ class LocalEngine(private val context: Context) {
         runCatching { engine?.close() }
         engine = null
         loadedKey = null
+        loadedVision = false
     }
 
     /** Fill level of the KV cache, shown as the context indicator. */

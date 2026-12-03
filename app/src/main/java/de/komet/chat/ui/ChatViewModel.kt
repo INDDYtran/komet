@@ -401,6 +401,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val history = stored.value
                 .filter { it.kind != MessageKind.PARTIAL && it.kind != MessageKind.STALE }
                 .map { Turn(it.role, it.text, ImageStore.decode(it.imagePath)) }
+            // Turbo und die Text-Bundles haben keinen Vision-Backend; Bildteile dorthin
+            // lassen den nativen Lader abbrechen. Also gar nicht erst mitschicken.
+            val noVision = mode is ModeRef.Local && !mode.model.supportsVision
+            if (noVision && attachments.isNotEmpty()) {
+                val label = (mode as? ModeRef.Local)?.model?.label ?: "Dieses Modell"
+                _state.update {
+                    it.copy(notice = "$label versteht keine Fotos – die Bilder bleiben im Verlauf, gehen aber nicht ans Modell.")
+                }
+            }
             val userText = prompt.ifBlank { "Was ist auf dem Bild?" }
             val now = System.currentTimeMillis()
             val userMessage = MessageEntity(
@@ -423,7 +432,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 chat = chat,
                 mode = mode,
                 prompt = userText,
-                images = attachments.map { it.pngBytes },
+                images = if (noVision) emptyList() else attachments.map { it.pngBytes },
                 history = history,
             )
             _state.update { it.copy(input = "", attachments = emptyList()) }
@@ -670,7 +679,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { File(path).takeIf { it.isFile }?.readBytes() }.getOrNull()
                 }
             }
-            startGeneration(chat, ModeRef.parse(chat.mode), lastUser.text, images, history)
+            val regenMode = ModeRef.parse(chat.mode)
+            val usable = if (regenMode is ModeRef.Local && !regenMode.model.supportsVision) emptyList() else images
+            startGeneration(chat, regenMode, lastUser.text, usable, history)
         }
     }
 
